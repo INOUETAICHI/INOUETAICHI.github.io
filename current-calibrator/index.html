@@ -335,6 +335,8 @@ function arduError(id,message){$(id).className='state error';$(id).textContent=m
 function calcArduScale(){
  const S=num('ardu-s0'),D1=num('ardu-d1'),I1=num('ardu-i1'),D2=num('ardu-d2'),I2=num('ardu-i2');
  resetArdu(false);
+ // New Scale requires a fresh physical measurement in step ②, never reuse old data.
+ $('ardu-d3').value='';$('ardu-i3').value='';$('ardu-o0').value='0';
  if([S,D1,I1,D2,I2].some(x=>x===null||!Number.isFinite(x))){arduError('ardu-scale-message','現在のScaleと2組のFC表示・実測電流を入力してください。');return;}
  if(S<=0){arduError('ardu-scale-message','現在のScaleは正の値で入力してください。');return;}
  if(Math.abs(D2-D1)<0.1){arduError('ardu-scale-message','FC表示の2点差が小さすぎます。負荷を離して再測定してください。');return;}
