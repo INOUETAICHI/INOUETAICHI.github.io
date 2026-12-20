@@ -60,7 +60,7 @@
 <main class="container">
   <div class="eyebrow">DRONE / POWER TOOLS</div>
   <h1>電流センサ 2点キャリブレーター</h1>
-  <p class="lead">FCが表示する電流と電流計の実測値を、異なる負荷で2組入力します。今のスケール・オフセットから、補正後の設定値を計算します。BF / INAV / ArduPilot / PX4 の <strong>アナログADC電流センサ</strong>、およびINAVの<strong>VIRTUAL電流計</strong>に対応。データは端末内で処理し、送信しません。</p>
+  <p class="lead">電流センサの表示値と実測値を校正します。ArduPilotはScaleだけ計算・機体反映し、新Scaleで再測定してOffsetだけ計算する2段階操作です。Betaflight・INAV・PX4は従来の2点一括推定です。計算はブラウザ内で完結します。</p>
 
   <section class="card">
     <div class="select-row">
@@ -73,7 +73,7 @@
           <option value="px4">PX4（Analog power module）</option>
         </select>
       </label>
-      <div><span class="tag">2点測定 → Scale確定 → Offset算出</span></div>
+      <div><span class="tag" id="mode-tag">2点からScale・Offsetを推定</span></div>
     </div>
     <div id="monitor-wrap" style="display:none;max-width:230px;margin-top:15px">
       <label for="monitor" class="label">バッテリー番号</label>
@@ -85,6 +85,42 @@
     <p class="hint" id="offset-unit-example" aria-live="polite"></p>
   </section>
 
+
+  <div id="ardu-workflow" hidden>
+    <section class="card" style="margin-top:16px">
+      <h2><span class="n">1</span>Scaleだけ計算・反映</h2>
+      <p class="section-caption">機体側で <code id="ardu-zero-key">BATT_AMP_OFFSET</code> を<strong>0 V</strong>に設定・反映してから、負荷の異なる2点を測定してください。ここではScaleだけ計算します。</p>
+      <div style="max-width:320px;margin-top:16px"><label><span class="label" id="ardu-scale-label">現在のScale（A/V）</span><input id="ardu-s0" type="number" step="any" inputmode="decimal" placeholder="例：17"></label></div>
+      <div class="measure-head" style="margin-top:15px"><span></span><span>FC表示 (A)</span><span>実測 (A)</span></div>
+      <div class="measure-row"><span class="index">点1</span><input id="ardu-d1" type="number" step="any" aria-label="ArduPilot 点1 FC表示電流"><input id="ardu-i1" type="number" step="any" aria-label="ArduPilot 点1 実測電流"></div>
+      <div class="measure-row"><span class="index">点2</span><input id="ardu-d2" type="number" step="any" aria-label="ArduPilot 点2 FC表示電流"><input id="ardu-i2" type="number" step="any" aria-label="ArduPilot 点2 実測電流"></div>
+      <p class="hint">同じScale・Offset=0Vのまま2点を測定します。FC電流表示が0Aに張り付く領域を避け、電流差を十分に取ってください。</p>
+      <div class="toolbar"><button type="button" class="primary" id="ardu-calc-scale">① Scaleだけ計算</button><button type="button" id="ardu-demo">テスト値を入力</button></div>
+      <div id="ardu-scale-message" class="state" aria-live="polite">Offsetを0Vにしてから2点の電流を測定してください。</div>
+      <div id="ardu-scale-result" hidden>
+        <div class="metric" style="margin-top:14px"><div class="metric-label" id="ardu-scale-name">Scale</div><div class="metric-value" id="ardu-scale-value">—</div><div class="metric-meta">この段階ではOffsetを変更しません。Offset=0Vを維持。</div></div>
+        <pre id="ardu-scale-command"></pre>
+        <div class="toolbar"><button type="button" id="ardu-copy-scale">Scale設定値をコピー</button><button type="button" class="primary" id="ardu-apply-scale">新Scaleを機体に反映した → ②へ</button></div>
+      </div>
+    </section>
+    <section id="ardu-stage2" class="card" style="margin-top:16px" hidden>
+      <h2><span class="n">2</span>Offsetだけ計算・反映</h2>
+      <p class="section-caption">新Scaleを機体へ書き込んだ状態で電流を<strong>再測定</strong>します。Scaleはここから変更しません。</p>
+      <div class="metric" style="margin-top:14px"><div class="metric-label" id="ardu-fixed-name">固定Scale（A/V）</div><div class="metric-value" id="ardu-fixed-scale">—</div></div>
+      <div style="max-width:320px;margin-top:16px"><label><span class="label" id="ardu-current-offset-label">再測定時のOffset（V）</span><input id="ardu-o0" type="number" step="any" value="0" inputmode="decimal"><span class="hint">初回は0。Offsetを再調整する場合は、再測定時に機体へ設定されていた値を入力。</span></label></div>
+      <div class="measure-head" style="margin-top:15px"><span></span><span>FC表示 (A)</span><span>実測 (A)</span></div>
+      <div class="measure-row"><span class="index">再測定</span><input id="ardu-d3" type="number" step="any" aria-label="ArduPilot Scale反映後のFC電流"><input id="ardu-i3" type="number" step="any" aria-label="ArduPilot Scale反映後の実測電流"></div>
+      <p class="hint">同じ瞬間に読み取り、安定した負荷で測定してください。表示が0Aに張り付く状態は避けます。</p>
+      <div class="toolbar"><button type="button" class="primary" id="ardu-calc-offset">② Offsetだけ計算</button><button type="button" id="ardu-restart">①からやり直す</button></div>
+      <div id="ardu-offset-message" class="state" aria-live="polite">新Scaleを機体に反映後、再測定値を入力してください。</div>
+      <div id="ardu-offset-result" hidden>
+        <div class="metric" style="margin-top:14px"><div class="metric-label" id="ardu-offset-name">Offset（V）</div><div class="metric-value" id="ardu-offset-value">—</div><div class="metric-meta" id="ardu-offset-math"></div></div>
+        <pre id="ardu-offset-command"></pre>
+        <div class="toolbar"><button type="button" id="ardu-copy-offset">Offset設定値をコピー</button></div>
+      </div>
+    </section>
+  </div>
+  <div id="standard-calibration">
   <div class="two-col">
     <section class="card" style="margin-top:0">
       <h2><span class="n">1</span>現在の設定値</h2>
@@ -129,10 +165,11 @@
       <p class="section-caption" id="line-fit"></p>
     </div>
   </section>
+  </div>
 
   <section class="card">
     <h2>計算の仕組み</h2>
-    <p class="section-caption" style="margin:0 0 10px">2組の測定から、表示電流 D を実測電流 I に変換する直線 <span class="mono">I = a·D + b</span> を求めます。ファームごとのADC換算式を逆算して、新しいパラメータに置き換えます。</p>
+    <p class="section-caption" style="margin:0 0 10px">ArduPilotは①Offset=0 Vにして2点差分からScaleだけを決定、②新Scaleで再測定してOffsetだけを決定します。他のファームは同じ2点から両値を一括推定します。</p>
     <div class="formula" id="formula"></div>
     <p class="section-caption" id="formula-notes"></p>
     <div class="sources">ソースコード・公式資料：<br>
@@ -153,10 +190,10 @@ const specs={
  bf:{name:'Betaflight',scale:'ibata_scale',offset:'ibata_offset',desc:'ADCセンサの換算式： I[A] = 10 × ADC[mV] / Scale + Offset / 1000。Offsetは電流（mA）を直接加算します。',hint:'Scale: 0.1 mV/A（整数） ／ Offset: mA（整数）。0.43Aは430mAであり、43ではありません。',formula:'I = 10·V[mV] / S + O / 1000\nSnew = Sold / a\nOnew = a·Oold + 1000·b',notes:'誤差が電流域によらず+0.43Aなら、Scale不変・Offsetを+430mAします。2点の傾きも補正する場合、Offsetは切片bと旧Offsetの両方に依存し、単なる測定点の差分×1000とは限りません。',integer:true,scaleRange:[-16000,16000],offsetRange:[-32000,32000]},
  inav:{name:'INAV',scale:'current_meter_scale',offset:'current_meter_offset',desc:'ADCセンサの換算式： I[A] = (10 × ADC[mV] − Offset) / Scale。Offsetは電流ではなくセンサ電圧のゼロ点です。',hint:'INAV ADCのOffsetはGUIではmV（4.3）、CLIでは0.1mV単位の整数（43）。入力元を選んでください。ScaleはGUI/CLI共通の整数です。',formula:'I = (10·V[mV] − O) / S\nSnew = Sold / a\nOnew = Oold − b·Snew\n適用時：Scale整数化後にOffsetを再計算',notes:'INAV Configurator（9.0.1〜9.1.1）のGUIは内部のOffsetを10で割ってmV表示、保存時はGUI値を10倍して整数化します。FC内部とCLIでは0.1mV単位です。',integer:true,scaleRange:[-10000,10000],offsetRange:[-32768,32767]},
  inavvirtual:{name:'INAV VIRTUAL',scale:'current_meter_scale',offset:'current_meter_offset',desc:'VIRTUAL方式：電流表示[A] = current_meter_offset / 100 + スロットル係数 × current_meter_scale。ADC方式と異なり、Offsetは0.01A単位の電流値です。',hint:'Scale: スロットルからの電流倍率（整数） ／ Offset: 0.01A単位（整数）。0.43Aは43ステップ。current_meter_type = VIRTUALのときのみ選択。',formula:'I = O / 100 + K·S\nSnew = a·Sold\nOnew = a·Oold + 100·b\n適用時：Scale整数化後にOffsetを再計算',notes:'INAV 9.1.0のVIRTUAL実装ではOffsetはcentiampere（0.01A）です。実測が表示より一定で0.43A大きければ、Offsetを+43増やします。ADC方式とは異なります。',integer:true,scaleRange:[-10000,10000],offsetRange:[-32768,32767]},
- ardu:{name:'ArduPilot',scale:'BATT_AMP_PERVLT',offset:'BATT_AMP_OFFSET',desc:'アナログ電流センサ専用： I[A] = (ADC[V] − Offset[V]) × Scale[A/V]。仮想電流センサ（BATT_MONITOR=25）などには非対応。',hint:'Scale: A/V（小数可） ／ Offset: V（小数可）。BATT_MONITOR=4（Analog Voltage and Current）または31（Analog Current Only）のときに使用。BATT_MONITOR=25は対象外。',formula:'I = (V[V] − O[V]) · S[A/V]\n① Snew = Sold × (実測2 − 実測1) / (表示2 − 表示1)\n② Onew = Oold + 表示1 / Sold − 実測1 / Snew',notes:'① Scaleは2点の差分から決めるためOffsetの影響を受けません。② Scaleを固定してからOffsetを求めます。測定前にOffsetを0にする必要はありません（0で1点合わせすると実際のゼロ点誤差がScaleに混入します）。2点は旧Scale・旧Offsetが同一の状態で測定してください。GUI/パラメータのOffsetはいずれもV単位。BATT_MONITOR=25（Synthetic）は対象外です。',integer:false},
+ ardu:{name:'ArduPilot',scale:'BATT_AMP_PERVLT',offset:'BATT_AMP_OFFSET',desc:'アナログ電流センサ専用： I[A] = (ADC[V] − Offset[V]) × Scale[A/V]。仮想電流センサ（BATT_MONITOR=25）などには非対応。',hint:'Scale: A/V（小数可） ／ Offset: V（小数可）。BATT_MONITOR=4（Analog Voltage and Current）または31（Analog Current Only）のときに使用。BATT_MONITOR=25は対象外。',formula:'I = (V[V] − O[V]) · S[A/V]\n① Snew = Sold × (実測2 − 実測1) / (表示2 − 表示1)\n② Onew = Oold + 表示1 / Sold − 実測1 / Snew',notes:'ArduPilot実機操作：Offsetを0Vにして2点測定 → Scaleだけ反映 → 新Scaleで再測定 → Offsetだけ反映。Scaleは2点の差分で求め、Offsetの影響を打ち消します。Offset=0で1点だけのScale校正は不可。BATT_MONITOR=4/31用です。',integer:false},
  px4:{name:'PX4',scale:'BAT1_A_PER_V',offset:'BAT_V_OFFS_CURR',desc:'アナログ電流センサ専用： I[A] = (ADC[V] − BAT_V_OFFS_CURR[V]) × BATn_A_PER_V[A/V]。電圧オフセットはBattery 1/2で共通です。',hint:'Scale: A/V（小数可） ／ Offset: V（小数可）。Scaleが −1（基板のデフォルトを使う）の場合は実際の有効値が必要です。',formula:'I = (V[V] − O[V]) · S[A/V]\nSnew = a·Sold\nOnew = Oold − b / Snew',notes:'PX4の BAT_V_OFFS_CURR はバッテリー間で共有されます。2個の電流センサに異なるオフセットが必要なら、同時に独立補正することはできません。',integer:false}
 };
-let commandText='',computed=null;
+let commandText='',computed=null;let arduScale=null;
 function keyNames(){
  const fw=$('firmware').value,sp=specs[fw],mon=$('monitor').value;
  const batteryPrefix=mon==='1'?'BATT':`BATT${mon}`;
@@ -165,7 +202,18 @@ function keyNames(){
   offset:fw==='ardu'?`${batteryPrefix}_AMP_OFFSET`:sp.offset
  };
 }
-function updatePlatform(){const fw=$('firmware').value,sp=specs[fw],names=keyNames();$('inav-offset-source-wrap').style.display=fw==='inav'?'block':'none';$('monitor-wrap').style.display=(fw==='ardu'||fw==='px4')?'block':'none';const mon=$('monitor');for(const opt of mon.options)opt.hidden=fw==='px4' && Number(opt.value)>2;if(fw==='px4' && Number(mon.value)>2)mon.value='1';const updated=keyNames();for(const [id,value] of [['scale-key',updated.scale],['offset-key',updated.offset],['out-scale-key',updated.scale],['out-offset-key',updated.offset]])$(id).textContent=value;if(fw==='inav'){$('offset-key').textContent=sp.offset+($('inav-offset-source').value==='gui'?'（GUI・mV）':'（CLI・整数）');$('out-offset-key').textContent=sp.offset+'（GUI・mV）';}else if(fw==='ardu'){$('offset-key').textContent=updated.offset+'（V）';$('out-offset-key').textContent=updated.offset+'（V）';}$('platform-description').textContent=sp.desc;$('offset-unit-example').textContent=fw==='bf'?'例：実測電流がFC表示より常に0.43A大きければ、ibata_offsetを430mA増やします（旧値0 → 新値430）。':fw==='inav'?'例：FC表示0.60A/1.24A、実測0.17A/0.79A、Scale 100、Offset 0の場合、補正後はGUI 4.3mV／CLI 43（Scale 103）です。':fw==='inavvirtual'?'例：VIRTUAL方式で実測が表示より常に0.43A大きければ、current_meter_offsetを43増やします（旧値0 → 新値43）。':fw==='ardu'?'アナログ電流センサのOffsetは、0A時のADC入力電圧（V）です。例：Scale 17 A/Vで表示が常に0.43A高ければ、Offsetを約+0.02529V変更します。':'OffsetはADC側の電圧ゼロ点です。電流の差分[A]をそのままOffsetへ入力しません。';$('setting-hint').textContent=sp.hint;$('formula').textContent='a = (実測2 − 実測1) / (表示2 − 表示1)\nb = 実測1 − a × 表示1\n\n'+sp.formula;$('formula-notes').textContent=sp.notes; $('commands-title').textContent=(fw==='bf'||fw==='inav'||fw==='inavvirtual')?'CLI設定値':'パラメータ設定値';}
+function updatePlatform(){
+ const fw=$('firmware').value,sp=specs[fw],names=keyNames();
+ const isArdu=fw==='ardu';
+ $('ardu-workflow').hidden=!isArdu;
+ $('standard-calibration').hidden=isArdu;
+ $('mode-tag').textContent=isArdu?'Scale反映 → 再測定 → Offset反映':'2点からScale・Offsetを推定';
+ $('ardu-zero-key').textContent=names.offset;
+ $('ardu-scale-label').textContent='現在の '+names.scale+'（A/V）';
+ $('ardu-scale-name').textContent=names.scale+'（A/V）';
+ $('ardu-fixed-name').textContent='固定する '+names.scale+'（A/V）';
+ $('ardu-current-offset-label').textContent='再測定時の '+names.offset+'（V）';
+ $('ardu-offset-name').textContent=names.offset+'（V）';$('inav-offset-source-wrap').style.display=fw==='inav'?'block':'none';$('monitor-wrap').style.display=(fw==='ardu'||fw==='px4')?'block':'none';const mon=$('monitor');for(const opt of mon.options)opt.hidden=fw==='px4' && Number(opt.value)>2;if(fw==='px4' && Number(mon.value)>2)mon.value='1';const updated=keyNames();for(const [id,value] of [['scale-key',updated.scale],['offset-key',updated.offset],['out-scale-key',updated.scale],['out-offset-key',updated.offset]])$(id).textContent=value;if(fw==='inav'){$('offset-key').textContent=sp.offset+($('inav-offset-source').value==='gui'?'（GUI・mV）':'（CLI・整数）');$('out-offset-key').textContent=sp.offset+'（GUI・mV）';}else if(fw==='ardu'){$('offset-key').textContent=updated.offset+'（V）';$('out-offset-key').textContent=updated.offset+'（V）';}$('platform-description').textContent=sp.desc;$('offset-unit-example').textContent=fw==='bf'?'例：実測電流がFC表示より常に0.43A大きければ、ibata_offsetを430mA増やします（旧値0 → 新値430）。':fw==='inav'?'例：FC表示0.60A/1.24A、実測0.17A/0.79A、Scale 100、Offset 0の場合、補正後はGUI 4.3mV／CLI 43（Scale 103）です。':fw==='inavvirtual'?'例：VIRTUAL方式で実測が表示より常に0.43A大きければ、current_meter_offsetを43増やします（旧値0 → 新値43）。':fw==='ardu'?'アナログ電流センサのOffsetは、0A時のADC入力電圧（V）です。例：Scale 17 A/Vで表示が常に0.43A高ければ、Offsetを約+0.02529V変更します。':'OffsetはADC側の電圧ゼロ点です。電流の差分[A]をそのままOffsetへ入力しません。';$('setting-hint').textContent=sp.hint;$('formula').textContent='a = (実測2 − 実測1) / (表示2 − 表示1)\nb = 実測1 − a × 表示1\n\n'+sp.formula;$('formula-notes').textContent=sp.notes; $('commands-title').textContent=(fw==='bf'||fw==='inav'||fw==='inavvirtual')?'CLI設定値':'パラメータ設定値';}
 function num(id){const s=$(id).value.trim();return s===''?null:Number(s);}
 function fmt(n,d=6){if(!Number.isFinite(n))return '—';if(Math.abs(n)<1e-12)n=0;return n.toLocaleString('en-US',{useGrouping:false,maximumFractionDigits:d});}
 function setError(message){computed=null;commandText='';$('ardu-stages').hidden=true;$('offset-conversion').hidden=true;$('result-scale').textContent='—';$('result-offset').textContent='—';$('scale-meta').textContent='現在値 —';$('offset-meta').textContent='現在値 —';$('result-detail').hidden=true;$('status-tag').textContent='要確認';$('state').className='state error';$('state').textContent=message;}
@@ -236,8 +284,8 @@ $('commands').textContent=commandText;
 $('verification').replaceChildren();[[1,m1,p1],[2,m2,p2]].forEach(([i,m,p])=>{const tr=document.createElement('tr');[`${i}`,`${fmt(m,4)} A`,`${fmt(p,4)} A`,`${fmt(p-m,4)} A`].forEach(txt=>{const td=document.createElement('td');td.textContent=txt;tr.append(td)});$('verification').append(tr)});
 $('line-fit').textContent=`表示 D → 実測 I : I = ${fmt(a,8)} × D ${b<0?'−':'+'} ${fmt(Math.abs(b),8)} [A]。`; $('result-detail').hidden=false;computed={fw,s:sApply,o:oApply,a,b};
 }
-$('firmware').addEventListener('change',()=>{$('inav-offset-source').value='gui';updatePlatform();$('old-scale').value='';$('old-offset').value='';resetResult();});
-$('monitor').addEventListener('change',()=>{updatePlatform();resetResult();});
+$('firmware').addEventListener('change',()=>{$('inav-offset-source').value='gui';updatePlatform();$('old-scale').value='';$('old-offset').value='';resetResult();resetArdu(true);});
+$('monitor').addEventListener('change',()=>{updatePlatform();resetResult();resetArdu(true);});
 $('inav-offset-source').addEventListener('change',()=>{
  const source=$('inav-offset-source').value;
  const el=$('old-offset');
@@ -266,7 +314,86 @@ $('sample').addEventListener('click',()=>{
 $('clear').addEventListener('click',()=>{['old-scale','old-offset','display-1','actual-1','display-2','actual-2'].forEach(id=>$(id).value='');resetResult();});
 for(const id of ['old-scale','old-offset','display-1','actual-1','display-2','actual-2']){$(id).addEventListener('input',()=>{if(computed)calc();});$(id).addEventListener('keydown',e=>{if(e.key==='Enter')calc();});}
 $('copy').addEventListener('click',async()=>{if(!commandText)return;try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(commandText);}else{const a=document.createElement('textarea');a.value=commandText;a.style.position='absolute';a.style.left='-9999px';document.body.append(a);a.select();if(!document.execCommand('copy'))throw new Error('copy failed');a.remove();}$('copy').textContent='コピーしました';setTimeout(()=>$('copy').textContent='設定値をコピー',1500);}catch(e){$('copy').textContent='コピー不可：選択して複製';setTimeout(()=>$('copy').textContent='設定値をコピー',2400);}});
-updatePlatform();resetResult();
+
+const arduFirstIds=['ardu-s0','ardu-d1','ardu-i1','ardu-d2','ardu-i2'];
+const arduSecondIds=['ardu-o0','ardu-d3','ardu-i3'];
+function invalidateArduOffset(){
+ $('ardu-offset-result').hidden=true;
+ $('ardu-offset-message').className='state';
+ $('ardu-offset-message').textContent='新Scaleで再測定し、Offsetだけを計算してください。';
+}
+function resetArdu(clearInputs=false){
+ arduScale=null;
+ $('ardu-scale-result').hidden=true;
+ $('ardu-stage2').hidden=true;
+ $('ardu-scale-message').className='state';
+ $('ardu-scale-message').textContent='機体側Offsetを0Vにして2点の測定値を入力してください。';
+ invalidateArduOffset();
+ if(clearInputs){[...arduFirstIds,...arduSecondIds].forEach(id=>$(id).value='');$('ardu-o0').value='0';}
+}
+function arduError(id,message){$(id).className='state error';$(id).textContent=message;}
+function calcArduScale(){
+ const S=num('ardu-s0'),D1=num('ardu-d1'),I1=num('ardu-i1'),D2=num('ardu-d2'),I2=num('ardu-i2');
+ resetArdu(false);
+ if([S,D1,I1,D2,I2].some(x=>x===null||!Number.isFinite(x))){arduError('ardu-scale-message','現在のScaleと2組のFC表示・実測電流を入力してください。');return;}
+ if(S<=0){arduError('ardu-scale-message','現在のScaleは正の値で入力してください。');return;}
+ if(Math.abs(D2-D1)<0.1){arduError('ardu-scale-message','FC表示の2点差が小さすぎます。負荷を離して再測定してください。');return;}
+ const ratio=(I2-I1)/(D2-D1);
+ if(!Number.isFinite(ratio)||ratio<=0){arduError('ardu-scale-message','表示と実測の増減方向が一致しません。入力値を確認してください。');return;}
+ const newScale=Number((S*ratio).toPrecision(12));
+ if(!Number.isFinite(newScale)||newScale<=0){arduError('ardu-scale-message','Scaleが計算できません。');return;}
+ arduScale={value:newScale,monitor:$('monitor').value};
+ $('ardu-scale-value').textContent=fmt(newScale,9)+' A/V';
+ $('ardu-scale-command').textContent=keyNames().scale+' = '+fmt(newScale,11);
+ $('ardu-scale-result').hidden=false;
+ $('ardu-scale-message').className='state';
+ $('ardu-scale-message').textContent='Scaleだけ計算しました。新Scaleを機体に反映し、Offsetは0Vのまま維持してください。';
+}
+function confirmArduScale(){
+ if(!arduScale||arduScale.monitor!==$('monitor').value)return;
+ $('ardu-fixed-scale').textContent=fmt(arduScale.value,9)+' A/V';
+ $('ardu-stage2').hidden=false;
+ invalidateArduOffset();
+}
+function calcArduOffset(){
+ if(!arduScale||$('ardu-stage2').hidden||arduScale.monitor!==$('monitor').value){arduError('ardu-offset-message','先にScaleを計算・機体反映してください。');return;}
+ const oldO=num('ardu-o0'),D=num('ardu-d3'),I=num('ardu-i3');
+ $('ardu-offset-result').hidden=true;
+ if([oldO,D,I].some(x=>x===null||!Number.isFinite(x))){arduError('ardu-offset-message','現在のOffsetと再測定したFC表示・実測電流を入力してください。');return;}
+ const S=arduScale.value;
+ const newO=Number((oldO+(D-I)/S).toPrecision(12));
+ if(!Number.isFinite(newO)){arduError('ardu-offset-message','Offsetが計算できません。');return;}
+ $('ardu-offset-value').textContent=fmt(newO,10)+' V';
+ $('ardu-offset-math').textContent='新Offset = '+fmt(oldO,9)+' V + ('+fmt(D,6)+' − '+fmt(I,6)+') A / '+fmt(S,9)+' A/V。Scale変更なし。';
+ $('ardu-offset-command').textContent=keyNames().offset+' = '+fmt(newO,11);
+ $('ardu-offset-message').className='state';
+ $('ardu-offset-message').textContent='Offsetだけ計算しました。機体にはOffsetだけ反映してください。';
+ $('ardu-offset-result').hidden=false;
+}
+async function copyArdu(commandId,buttonId,label){
+ const val=$(commandId).textContent;if(!val)return;
+ try{
+  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(val);
+  else{const a=document.createElement('textarea');a.value=val;a.style.position='absolute';a.style.left='-9999px';document.body.append(a);a.select();if(!document.execCommand('copy'))throw new Error('copy failed');a.remove();}
+  $(buttonId).textContent='コピーしました';
+ }catch(e){$(buttonId).textContent='コピーできません（設定値を選択してください）';}
+ setTimeout(()=>$(buttonId).textContent=label,1800);
+}
+$('ardu-calc-scale').addEventListener('click',calcArduScale);
+$('ardu-apply-scale').addEventListener('click',confirmArduScale);
+$('ardu-calc-offset').addEventListener('click',calcArduOffset);
+$('ardu-copy-scale').addEventListener('click',()=>copyArdu('ardu-scale-command','ardu-copy-scale','Scale設定値をコピー'));
+$('ardu-copy-offset').addEventListener('click',()=>copyArdu('ardu-offset-command','ardu-copy-offset','Offset設定値をコピー'));
+$('ardu-restart').addEventListener('click',()=>resetArdu(true));
+$('ardu-demo').addEventListener('click',()=>{
+ resetArdu(true);
+ $('ardu-s0').value='17';$('ardu-d1').value='1';$('ardu-i1').value='0.8';$('ardu-d2').value='9';$('ardu-i2').value='7.2';
+ calcArduScale();
+});
+for(const id of arduFirstIds)$(id).addEventListener('input',()=>resetArdu(false));
+for(const id of arduSecondIds)$(id).addEventListener('input',invalidateArduOffset);
+
+updatePlatform();resetResult();resetArdu(false);
 })();
 </script>
 </body>
